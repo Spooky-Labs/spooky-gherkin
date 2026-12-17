@@ -1,4 +1,10 @@
-# spooky-gherkin CI: on every pull request and on main.
+# spooky-gherkin CI: test every pull request; on main, build the image and
+# push it to Artifact Registry.
+#
+# CI builds the image; iac deploys it, by digest, in a pull request of its
+# own (iac infrastructure/github-mcp/spooky-gherkin.yaml). This workflow never
+# touches the cluster. Auth to GCP is Workload Identity Federation, as
+# prd-mcp's build.yml does; there are no service-account keys.
 
 name: ci
 
@@ -14,6 +20,13 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  GCP_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+  GCP_REGION: ${{ vars.GCP_REGION }}
+  # Artifact Registry repository `spooky-labs` (iac gcp/platform).
+  AR_REPOSITORY: spooky-labs
+  IMAGE_NAME: spooky-gherkin
 
 jobs:
   # The main branch ruleset requires this check by its name, `test`, on every
@@ -62,3 +75,81 @@ jobs:
               --url http://127.0.0.1:3917/mcp --spec-version "$version" --suite all \
               --expected-failures conformance/baseline.yml
           done
+
+      # The image build runs on pull requests too, pushing nothing, so a
+      # Dockerfile or .dockerignore break fails the pull request.
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: false
+          build-args: |
+            VERSION=pr-${{ github.event.pull_request.number || github.sha }}
+          cache-from: type=gha
+
+  build:
+    name: build
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Tags in the repository are immutable, so every build pushes its own.
+      - name: Compute image tag
+        id: meta
+        run: echo "tag=main-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      # The job pushes as its own federated identity: Artifact Registry grants
+      # this repository's runs on main write access directly (iac gcp/platform
+      # wif.tf, image_push_from_main), with no service account in between.
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Log in to Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          provenance: true
+          sbom: true
+          build-args: |
+            VERSION=${{ steps.meta.outputs.tag }}
+          tags: |
+            ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT }}/${{ env.AR_REPOSITORY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # iac pins the image by this digest.
+      - name: Print the pushed image
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          image="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT}/${AR_REPOSITORY}/${IMAGE_NAME}:${TAG}@${DIGEST}"
+          echo "Pushed ${image}"
+          {
+            echo "### Image pushed"
+            echo
+            echo '```'
+            echo "${image}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -27,11 +27,19 @@ import (
 // Name is the server's name in its MCP implementation info.
 const Name = "spooky-gherkin"
 
-// Version is this build's version: the module version when built with go
-// install, or as set with -ldflags "-X github.com/spooky-labs/spooky-gherkin/server.Version=...".
+// version is set at link time, as the image build does:
+// -ldflags "-X github.com/spooky-labs/spooky-gherkin/server.version=main-abc1234".
+// The linker can set only a string variable without an initializer.
+var version string
+
+// Version is this build's version: the one set at link time, else the module
+// version when built with go install, else "dev".
 var Version = buildVersion()
 
 func buildVersion() string {
+	if version != "" {
+		return version
+	}
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		return info.Main.Version
 	}

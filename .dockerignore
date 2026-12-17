@@ -1,0 +1,11 @@
+.git
+.github
+.gitignore
+README.md
+Dockerfile
+.dockerignore
+conformance
+testdata
+markdown/testdata
+scripts
+/spooky-gherkin
