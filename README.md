@@ -115,6 +115,10 @@ spooky-gherkin                        # stdio
 spooky-gherkin -http 127.0.0.1:3917   # Streamable HTTP at /mcp, health at /healthz
 ```
 
+The [Dockerfile](Dockerfile) builds a static binary on distroless, run as
+`/spooky-gherkin -http :8080` with `MCP_ALLOWED_HOSTS` set to the Service's
+name.
+
 | Environment | Default | |
 |---|---|---|
 | `SPOOKY_GHERKIN_RATE_LIMIT` | `600` | Tool calls a minute, per server; `0` for no limit. |
