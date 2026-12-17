@@ -66,6 +66,10 @@ Each problem cites the section of the reference it comes from. Errors make
 | `same-text-different-keyword` | warning | [Steps](https://cucumber.io/docs/gherkin/reference/#steps) |
 | `language-header-position` | warning | [Spoken Languages](https://cucumber.io/docs/gherkin/reference/#spoken-languages) |
 
+A placeholder missing from an Examples table is reported once per table, at its
+first use. Checking stops after 1000 problems, ending the list with a
+`too-many-problems` warning, so the work stays linear in the document's size.
+
 A `policy` adds the caller's own rules, reported as errors with source
 `policy`:
 

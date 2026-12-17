@@ -48,6 +48,18 @@ var languageHeader = regexp.MustCompile(`^\s*#\s*language\s*:\s*([a-zA-Z\-_]+)\s
 
 var placeholder = regexp.MustCompile(`<([^<>]+)>`)
 
+// MaxProblems is the most problems reported for one document, and for one
+// policy check. Past it, checking stops and a too-many-problems warning
+// ends the list, so a large document cannot make the work quadratic.
+const MaxProblems = 1000
+
+func tooMany() Problem {
+	return Problem{
+		Rule: "too-many-problems", Severity: Warning, Line: 1, Column: 1, Source: "limit",
+		Message: fmt.Sprintf("Checking stopped after %d problems; fix these and check again.", MaxProblems),
+	}
+}
+
 // Document checks one parsed document against the reference: its parse
 // errors, then, if it parsed, the reference's rules and guidance.
 func Document(source string, syntax parse.Syntax, result parse.Result) []Problem {
@@ -89,7 +101,11 @@ func Document(source string, syntax parse.Syntax, result parse.Result) []Problem
 		}
 	}
 	c.sameText()
-	return append(problems, c.problems...)
+	problems = append(problems, c.problems...)
+	if c.full() {
+		problems = append(problems, tooMany())
+	}
+	return problems
 }
 
 type checker struct {
@@ -100,7 +116,12 @@ type checker struct {
 	order []string
 }
 
+func (c *checker) full() bool { return len(c.problems) >= MaxProblems }
+
 func (c *checker) add(rule string, at *messages.Location, section, format string, args ...any) {
+	if c.full() {
+		return
+	}
 	c.problems = append(c.problems, Problem{
 		Rule: rule, Severity: Warning, Message: fmt.Sprintf(format, args...),
 		Line: at.Line, Column: max(at.Column, 1), Source: Reference + section,
@@ -145,7 +166,23 @@ func (c *checker) scenario(s *messages.Scenario) {
 			`"%s: %s" has no Examples. The reference: "A Scenario Outline must contain one or more Examples (or Scenarios) section(s)." Without one, Cucumber runs its steps once, with the <placeholders> left as text.`, s.Keyword, s.Name)
 		c.problems[len(c.problems)-1].Severity = Error
 	}
+	// Each placeholder name once, at its first use: the Examples loop below
+	// is then bounded by the header cells it reads and by MaxProblems.
+	var names []site
+	at := map[string]bool{}
+	for _, site := range placeholderSites(s) {
+		for _, m := range placeholder.FindAllStringSubmatch(site.text, -1) {
+			if !at[m[1]] {
+				at[m[1]] = true
+				names = append(names, site)
+				names[len(names)-1].text = m[1]
+			}
+		}
+	}
 	for _, e := range s.Examples {
+		if c.full() {
+			return
+		}
 		if len(e.TableBody) == 0 {
 			c.add("examples-without-rows", e.Location, "#scenario-outline",
 				`"%s" under "%s" has no rows below its header, so the scenario runs zero times. The reference: it runs "once for each row in the Examples section beneath it (not counting the first header row)".`, e.Keyword, s.Name)
@@ -156,12 +193,13 @@ func (c *checker) scenario(s *messages.Scenario) {
 				headers[cell.Value] = true
 			}
 		}
-		for _, site := range placeholderSites(s) {
-			for _, m := range placeholder.FindAllStringSubmatch(site.text, -1) {
-				if !headers[m[1]] {
-					c.add("placeholder-without-column", site.at, "#scenario-outline",
-						`<%s> matches no column of "%s" at line %d, so it stays as literal text. The reference: parameters "reference headers in the examples table".`, m[1], e.Keyword, e.Location.Line)
-				}
+		for _, name := range names {
+			if c.full() {
+				return
+			}
+			if !headers[name.text] {
+				c.add("placeholder-without-column", name.at, "#scenario-outline",
+					`<%s> matches no column of "%s" at line %d, so it stays as literal text. The reference: parameters "reference headers in the examples table".`, name.text, e.Keyword, e.Location.Line)
 			}
 		}
 	}

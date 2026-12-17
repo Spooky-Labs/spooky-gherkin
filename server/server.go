@@ -131,6 +131,7 @@ func limitStrings(s *jsonschema.Schema) {
 			p.MaxItems = ptr(100)
 		}
 		if p.AdditionalProperties != nil && p.AdditionalProperties.Items != nil {
+			p.MaxProperties = ptr(100)
 			p.AdditionalProperties.Items.MaxLength = ptr(200)
 			p.AdditionalProperties.MaxItems = ptr(1000)
 		}

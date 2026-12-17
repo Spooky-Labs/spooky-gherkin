@@ -38,12 +38,17 @@ type PolicyProblem struct {
 func CheckPolicy(documents []*messages.GherkinDocument, policy Policy, lineOffsets []int64) []PolicyProblem {
 	var found []PolicyProblem
 	seen := map[string]int64{}
+	allowed := slices.Sorted(maps.Keys(policy.AllowedTagValues))
+	full := false
 	for i, doc := range documents {
 		if doc == nil || doc.Feature == nil {
 			continue
 		}
 		f := doc.Feature
 		add := func(at *messages.Location, format string, args ...any) {
+			if full = len(found) >= MaxProblems; full {
+				return
+			}
 			found = append(found, PolicyProblem{Document: i, Problem: Problem{
 				Rule: "policy", Severity: Error, Message: fmt.Sprintf(format, args...),
 				Line: at.Line, Column: max(at.Column, 1), Source: "policy",
@@ -60,7 +65,7 @@ func CheckPolicy(documents []*messages.GherkinDocument, policy Policy, lineOffse
 			offset = lineOffsets[i]
 		}
 		for _, tag := range f.Tags {
-			for _, prefix := range slices.Sorted(maps.Keys(policy.AllowedTagValues)) {
+			for _, prefix := range allowed {
 				values := policy.AllowedTagValues[prefix]
 				if value, ok := strings.CutPrefix(tag.Name, prefix); ok && !slices.Contains(values, value) {
 					add(tag.Location, `%s: "%s" is not one of %s.`, tag.Name, value, strings.Join(values, ", "))
@@ -79,6 +84,9 @@ func CheckPolicy(documents []*messages.GherkinDocument, policy Policy, lineOffse
 		}
 		if policy.RequireScenarios && !hasScenario(f) {
 			add(f.Location, "%s has no Scenario.", label)
+		}
+		if full {
+			return append(found, PolicyProblem{Document: i, Problem: tooMany()})
 		}
 	}
 	return found
