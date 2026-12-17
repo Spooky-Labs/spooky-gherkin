@@ -1,0 +1,1 @@
+{"parseError":{"source":{"uri":"unclosed-docstring.feature.md","location":{"line":8}},"message":"(8:0): unexpected end of file, expected: #DocStringSeparator, #Other"}}

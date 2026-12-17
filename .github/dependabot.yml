@@ -1,0 +1,13 @@
+# Dependabot moves requirements within a major version. A new major version of
+# a Cucumber module is a new module path, which it does not offer: CI's
+# checklatest step catches those.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: daily
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
