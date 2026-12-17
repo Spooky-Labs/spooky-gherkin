@@ -11,7 +11,7 @@ and in ```` ```gherkin ```` code blocks inside any Markdown document.
 
 | | Version |
 |---|---|
-| Gherkin | **v43.1.1**, the latest release: [`github.com/cucumber/gherkin/go/v43`](https://pkg.go.dev/github.com/cucumber/gherkin/go/v43) |
+| Gherkin | **v43.1.1**: [`github.com/cucumber/gherkin/go/v43`](https://pkg.go.dev/github.com/cucumber/gherkin/go/v43) |
 | Cucumber messages | v35.0.0 (`github.com/cucumber/messages/go/v35`) |
 | Cucumber tag expressions | v11.2.0 (`github.com/cucumber/tag-expressions/go/v11`) |
 | MCP | 2026-07-28, plus 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05 clients, on the [official Go SDK](https://github.com/modelcontextprotocol/go-sdk) v1.9.1 |
@@ -20,12 +20,12 @@ The server reports the Gherkin version it was built with in its
 `server/discover` (or `initialize`) instructions, in its description, and in
 `spooky-gherkin -version`.
 
-It stays on the latest release by test: CI runs
-[`internal/checklatest`](internal/checklatest/main.go) on every pull request
-and every day. It fails when the Go module proxy has a newer release of a
-Cucumber module than `go.mod` requires, a new major version included (a new
-major version is a new module path, `gherkin/go/v44`, which Dependabot does not
-offer).
+[Dependabot](.github/dependabot.yml) opens a pull request for each new release
+within a major version. A new major version is a new module path
+(`gherkin/go/v44`), which Dependabot does not offer, so moving to one is a
+deliberate change: update the import paths, run `scripts/fetch-testdata.sh`,
+and the corpus tests confirm the parser against Cucumber's testdata at the new
+tag.
 
 ## Tools
 
@@ -144,7 +144,6 @@ schema) among them.
 ```sh
 scripts/fetch-testdata.sh   # Cucumber's corpus at the gherkin version go.mod requires
 go test -race ./...
-go run ./internal/checklatest
 ```
 
 ## License

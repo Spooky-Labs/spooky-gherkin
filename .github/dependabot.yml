@@ -1,6 +1,7 @@
-# Dependabot moves requirements within a major version. A new major version of
-# a Cucumber module is a new module path, which it does not offer: CI's
-# checklatest step catches those.
+# Dependabot opens a pull request for each new release within a major version.
+# A new major version of a Cucumber module is a new module path
+# (gherkin/go/v43 -> v44), which Dependabot does not offer: moving to one is a
+# change we make ourselves, with scripts/fetch-testdata.sh and the corpus tests.
 version: 2
 updates:
   - package-ecosystem: gomod
