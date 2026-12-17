@@ -1,0 +1,75 @@
+# spooky-gherkin CI: on every pull request, on main, and every day.
+#
+# The daily run is what keeps the "latest Gherkin" promise: checklatest fails
+# as soon as Cucumber releases a newer gherkin, messages or tag-expressions
+# module than go.mod requires, a new major version (a new module path)
+# included.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The main branch ruleset requires this check by its name, `test`, on every
+  # pull request: no `if:` and no path filter.
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "unformatted:"; echo "$out"; exit 1; fi
+
+      - name: go mod tidy leaves no diff
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Every Cucumber module is at its latest release
+        run: go run ./internal/checklatest
+
+      - name: Fetch Cucumber's test corpus at the required gherkin version
+        run: scripts/fetch-testdata.sh
+
+      - name: go test
+        run: go test -race ./...
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: MCP conformance suite
+        run: |
+          go build -o spooky-gherkin ./cmd/spooky-gherkin
+          ./spooky-gherkin -http 127.0.0.1:3917 &
+          for _ in $(seq 50); do curl -fsS http://127.0.0.1:3917/healthz && break; sleep 0.2; done
+          for version in 2026-07-28 2025-11-25; do
+            npx -y @modelcontextprotocol/conformance@0.2.0-alpha.12 server \
+              --url http://127.0.0.1:3917/mcp --spec-version "$version" --suite all \
+              --expected-failures conformance/baseline.yml
+          done
